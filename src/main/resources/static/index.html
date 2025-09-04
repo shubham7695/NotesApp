@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Notes App</title>
+    <link rel="icon" href="data:,">
+    <!-- React + ReactDOM UMD -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel for on-the-fly JSX transform (fine for dev/demo) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        body {
+          font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+          margin: 0;
+          background: #121212; /* dark background */
+          color: #ffffff;
+        }
+        .container {
+          max-width: 900px;
+          margin: 40px auto;
+          padding: 0 16px;
+        }
+        header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 20px;
+        }
+        h1 {
+          font-size: 28px;
+          margin: 0;
+          color: #ffffff;
+        }
+        nav a {
+          margin-right: 12px;
+          text-decoration: none;
+          font-weight: bold;
+          color: #1abc9c;
+        }
+        .card {
+          border-radius: 12px;
+          padding: 16px;
+          box-shadow: 0 2px 5px rgba(0,0,0,.5);
+          margin-bottom: 12px;
+          transition: transform 0.2s;
+          color: #111;
+        }
+        .card:hover {
+          transform: translateY(-2px);
+        }
+        /* Pastel sticky note colors (lighter to contrast black background) */
+        .card.yellow { background: #fff59d; }
+        .card.pink { background: #f48fb1; }
+        .card.blue { background: #90caf9; }
+        .card.green { background: #a5d6a7; }
+
+        input, textarea {
+          width: 100%;
+          padding: 10px;
+          border: 1px solid #888;
+          border-radius: 10px;
+          margin: 6px 0;
+          font-size: 14px;
+          background: #222;
+          color: #fff;
+        }
+        button {
+          padding: 8px 14px;
+          border: none;
+          background: #1abc9c;
+          color: white;
+          font-weight: bold;
+          border-radius: 10px;
+          cursor: pointer;
+          transition: background 0.2s;
+        }
+        button:hover {
+          background: #16a085;
+        }
+        .muted {
+          font-size: 12px;
+          color: #555;
+        }
+        .row {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+    const { useEffect, useState } = React;
+
+    const api = {
+      async list(){ const r = await fetch('/api/notes'); return r.json(); },
+      async get(id){ const r = await fetch('/api/notes/' + id); if(r.ok) return r.json(); throw new Error('Not found'); },
+      async create(note){ const r = await fetch('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(note)}); return r.json(); },
+      async update(id,note){ const r = await fetch('/api/notes/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(note)}); return r.json(); },
+      async remove(id){ await fetch('/api/notes/'+id,{method:'DELETE'}); },
+      async public(id){ const r = await fetch('/api/notes/'+id+'/public'); if(r.ok) return r.json(); throw new Error('Not found'); },
+    };
+
+    function usePath(){
+      const [path, setPath] = useState(window.location.pathname);
+      useEffect(()=>{
+        const onPop = ()=> setPath(window.location.pathname);
+        window.addEventListener('popstate', onPop);
+        return ()=> window.removeEventListener('popstate', onPop);
+      },[]);
+      const navigate = (to)=>{ window.history.pushState({}, '', to); setPath(to); };
+      return [path, navigate];
+    }
+
+    function App(){
+      const [path, navigate] = usePath();
+
+      if(path.startsWith('/share/')){
+        const id = path.split('/').pop();
+        return <ShareView id={id} onBack={()=>navigate('/')} />;
+      }
+      if(path.startsWith('/edit/')){
+        const id = path.split('/').pop();
+        return <Editor id={id} onBack={()=>navigate('/')} />;
+      }
+      if(path === '/new'){
+        return <Editor onBack={()=>navigate('/')} />;
+      }
+      return <List onNew={()=>navigate('/new')} onEdit={(id)=>navigate('/edit/'+id)} onShare={(id)=>navigate('/share/'+id)} />;
+    }
+
+    function List({onNew, onEdit, onShare}){
+      const [notes, setNotes] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      const load = async ()=>{
+        setLoading(true);
+        const data = await api.list();
+        setNotes(data.sort((a,b)=> (b.id||0) - (a.id||0)));
+        setLoading(false);
+      };
+      useEffect(()=>{ load(); },[]);
+
+      const del = async (id)=>{
+        if(!confirm('Delete note?')) return;
+        await api.remove(id);
+        setNotes(notes.filter(n => n.id !== id));
+      };
+
+      const colors = ["yellow", "pink", "blue", "green"];
+
+      return (
+        <div className="container">
+          <header>
+            <h1>Notes App</h1>
+            <nav>
+              <a href="#" onClick={(e)=>{e.preventDefault(); onNew();}}>New</a>
+            </nav>
+          </header>
+
+          {loading && <p>Loading…</p>}
+          {!loading && notes.length===0 && <div className="card yellow">No notes yet — click <b>New</b> to create one.</div>}
+
+          {notes.map((n, idx) => (
+            <div key={n.id} className={`card ${colors[idx % colors.length]}`}>
+              <h3 style={{margin:'0 0 6px'}}>{n.title || 'Untitled'}</h3>
+              <p className="muted">ID #{n.id}</p>
+              <p style={{whiteSpace:'pre-wrap'}}>{(n.content||'').slice(0,220)}{(n.content||'').length>220?'…':''}</p>
+              <div className="row">
+                <button onClick={()=>onEdit(n.id)}>Edit</button>
+                <button onClick={()=>del(n.id)}>Delete</button>
+                <button onClick={()=>onShare(n.id)}>Share link</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    function Editor({id, onBack}){
+      const editing = !!id;
+      const [note, setNote] = useState({ title:'', content:'' });
+      const [busy, setBusy] = useState(false);
+      useEffect(()=>{
+        if(editing){
+          api.get(id).then(setNote).catch(()=> alert('Note not found'));
+        }
+      }, [id]);
+
+      const save = async (e)=>{
+        e.preventDefault();
+        setBusy(true);
+        try{
+          if(editing){
+            await api.update(id, note);
+          }else{
+            const created = await api.create(note);
+            window.history.replaceState({}, '', '/edit/'+created.id);
+          }
+          onBack();
+        } finally { setBusy(false); }
+      };
+
+      const shareUrl = ()=> `${window.location.origin}/share/${note.id}`;
+
+      return (
+        <div className="container">
+          <header>
+            <h1>{editing ? 'Edit Note' : 'New Note'}</h1>
+            <nav><a href="#" onClick={(e)=>{e.preventDefault(); onBack();}}>All</a></nav>
+          </header>
+          <form onSubmit={save} className="card blue">
+            <input placeholder="Title" value={note.title||''} onChange={e=>setNote({...note, title:e.target.value})}/>
+            <textarea rows="12" placeholder="Write your note..." value={note.content||''} onChange={e=>setNote({...note, content:e.target.value})}></textarea>
+            <div className="row">
+              <button type="submit" disabled={busy}>{busy?'Saving…':'Save'}</button>
+              {editing && <button type="button" onClick={()=>{ navigator.clipboard.writeText(shareUrl()); alert('Share link copied'); }}>Copy share link</button>}
+            </div>
+          </form>
+        </div>
+      );
+    }
+
+    function ShareView({id, onBack}){
+      const [note, setNote] = useState(null);
+      const [error, setError] = useState(null);
+      useEffect(()=>{
+        api.public(id).then(setNote).catch(()=> setError('Not found'));
+      }, [id]);
+
+      return (
+        <div className="container">
+          <header>
+            <h1>Shared Note</h1>
+            <nav><a href="#" onClick={(e)=>{e.preventDefault(); onBack();}}>All</a></nav>
+          </header>
+          {!note && !error && <p>Loading…</p>}
+          {error && <div className="card yellow">Note not found.</div>}
+          {note && (
+            <div className="card green">
+              <h2 style={{marginTop:0}}>{note.title || 'Untitled'}</h2>
+              <div style={{whiteSpace:'pre-wrap'}}>{note.content}</div>
+              <p className="muted">ID #{note.id}</p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
